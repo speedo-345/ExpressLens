@@ -1,0 +1,32 @@
+{
+  "name": "expresslens",
+  "version": "1.0.0",
+  "description": "Zero-config AI-powered API explorer middleware for Express.js",
+  "type": "module",
+  "main": "backend/index.js",
+  "scripts": {
+    "start": "node test-server.js",
+    "dev": "nodemon test-server.js",
+    "build:ui": "cd frontend && npm install && npm run build",
+    "demo": "node ../dummy-ecommerce-api/server.js"
+  },
+  "keywords": [
+    "express",
+    "api",
+    "swagger",
+    "openapi",
+    "postman",
+    "middleware",
+    "developer-tools"
+  ],
+  "author": "ExpressLens",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "js-yaml": "^4.1.1",
+    "jsonwebtoken": "^9.0.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.0.1"
+  }
+}

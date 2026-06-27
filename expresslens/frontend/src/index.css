@@ -1,0 +1,73 @@
+/* ── ExpressLens — Global Styles ─────────────────────────────────────────── */
+
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+/* ── Design tokens ───────────────────────────────────────────────────────── */
+:root {
+  --bg-primary:   #0d0d0f;
+  --bg-secondary: #111114;
+  --bg-elevated:  #161619;
+  --border:       #27272a;
+  --text-primary: #f4f4f5;
+  --text-muted:   #71717a;
+  --text-dimmed:  #3f3f46;
+  --accent-blue:  #3b82f6;
+  --accent-violet:#8b5cf6;
+  --accent-green: #34d399;
+}
+
+/* ── Base reset ──────────────────────────────────────────────────────────── */
+* {
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0;
+}
+
+html, body, #root {
+  height: 100%;
+  background-color: var(--bg-primary);
+  color: var(--text-primary);
+  font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, monospace;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+/* ── Scrollbar ───────────────────────────────────────────────────────────── */
+::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar-track { background: transparent; }
+::-webkit-scrollbar-thumb { background: #27272a; border-radius: 99px; }
+::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
+
+/* ── AI button pulse animation ───────────────────────────────────────────── */
+@keyframes ai-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0); }
+  50%       { box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.15); }
+}
+
+.ai-btn:not(:disabled) {
+  animation: ai-pulse 2.5s ease-in-out infinite;
+}
+
+/* ── Panel slide-in ──────────────────────────────────────────────────────── */
+@keyframes slide-up {
+  from { opacity: 0; transform: translateY(8px); }
+  to   { opacity: 1; transform: translateY(0); }
+}
+
+main > * {
+  animation: slide-up 0.2s ease-out;
+}
+
+/* ── Selection highlight ─────────────────────────────────────────────────── */
+::selection {
+  background-color: rgba(59, 130, 246, 0.25);
+  color: #e4e4e7;
+}
+
+/* ── Focus ring ──────────────────────────────────────────────────────────── */
+:focus-visible {
+  outline: 2px solid var(--accent-blue);
+  outline-offset: 2px;
+}
