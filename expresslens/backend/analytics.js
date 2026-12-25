@@ -14,15 +14,22 @@
 const store = new Map();
 const MAX_SAMPLES = 50;
 
+export function isValidLatency(latencyMs) {
+  return typeof latencyMs === 'number' && Number.isFinite(latencyMs) && latencyMs >= 0;
+}
+
 /**
  * recordLatency
  * Called by the frontend via POST /__expresslens_ping after each test request.
  *
  * @param {string} routeId  - Unique route ID (e.g. "POST_api_users_register")
  * @param {number} latencyMs - Round-trip time in milliseconds
+ * @returns {boolean} Whether the sample was accepted and recorded
  */
 export function recordLatency(routeId, latencyMs) {
-  if (!routeId || typeof latencyMs !== 'number') return;
+  if (typeof routeId !== 'string' || !routeId.trim() || !isValidLatency(latencyMs)) {
+    return false;
+  }
 
   if (!store.has(routeId)) {
     store.set(routeId, []);
@@ -38,6 +45,7 @@ export function recordLatency(routeId, latencyMs) {
   if (samples.length > MAX_SAMPLES) {
     samples.shift();
   }
+  return true;
 }
 
 /**
@@ -76,7 +84,12 @@ export function getStats(routeId) {
 export function getAllStats() {
   const result = {};
   for (const routeId of store.keys()) {
-    result[routeId] = getStats(routeId);
+    Object.defineProperty(result, routeId, {
+      value: getStats(routeId),
+      enumerable: true,
+      configurable: true,
+      writable: true,
+    });
   }
   return result;
 }

@@ -34,7 +34,7 @@ function _expressPathToOpenAPI(expressPath) {
  */
 function _extractPathParams(expressPath) {
   const matches = expressPath.match(/:([a-zA-Z_][a-zA-Z0-9_]*)/g) || [];
-  return matches.map((param) => ({
+  return [...new Set(matches)].map((param) => ({
     name: param.slice(1),
     in: 'path',
     required: true,
@@ -56,15 +56,29 @@ function _extractPathParams(expressPath) {
 export function generateOpenAPIYaml(routes, serverUrl = 'http://localhost:3000', cachedPayloads = {}) {
   // ── Group routes by OpenAPI path ──────────────────────────────────────────
   const paths = {};
+  const operationIds = new Set();
+  const templatedPaths = new Map();
+  const supportedMethods = new Set(['get', 'put', 'post', 'delete', 'options', 'head', 'patch', 'trace']);
 
   for (const route of routes) {
-    const openApiPath = _expressPathToOpenAPI(route.path);
     const method = route.method.toLowerCase();
+    if (!supportedMethods.has(method) || !/^\/(?:[\w.~%-]|\/|:[a-zA-Z_][a-zA-Z0-9_]*)*$/.test(route.path)) continue;
+
+    const openApiPath = _expressPathToOpenAPI(route.path);
+    const template = openApiPath.replace(/\{[^}]+\}/g, '{}');
+    const knownPath = templatedPaths.get(template);
+    if ((knownPath && knownPath !== openApiPath) || paths[openApiPath]?.[method]) continue;
+    templatedPaths.set(template, openApiPath);
     const pathParams = _extractPathParams(route.path);
 
     // Determine a human-readable operation summary
     const summary = `${route.method} ${route.path}`;
-    const operationId = route.id || `${method}_${openApiPath.replace(/[/{}_]/g, '_').replace(/^_+|_+$/g, '')}`;
+    const baseId = route.id || `${method}_${encodeURIComponent(openApiPath)}`;
+    let operationId = baseId;
+    for (let suffix = 2; operationIds.has(operationId); suffix++) {
+      operationId = `${baseId}_${suffix}`;
+    }
+    operationIds.add(operationId);
 
     // Build the operation object
     const operation = {
@@ -121,7 +135,7 @@ export function generateOpenAPIYaml(routes, serverUrl = 'http://localhost:3000',
       version: '1.0.0',
       contact: {
         name: 'ExpressLens',
-        url: 'https://github.com/expresslens/expresslens',
+        url: 'https://github.com/speedo-345/ExpressLens',
       },
     },
     servers: [

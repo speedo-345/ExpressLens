@@ -7,8 +7,8 @@
  * File location: <middleware-root>/.expresslens-cache.json
  */
 
-import { readFile, writeFile, unlink } from 'fs/promises';
-import { existsSync } from 'fs';
+import { readFile, writeFile, rename, stat, unlink } from 'fs/promises';
+import { randomUUID } from 'crypto';
 import { fileURLToPath } from 'url';
 import path from 'path';
 
@@ -17,160 +17,96 @@ const __dirname = path.dirname(__filename);
 const CACHE_FILE = path.join(__dirname, '..', '.expresslens-cache.json');
 const MAX_CACHE_SIZE = 200;
 
-// ── In-process mirror (avoids hitting disk on every read call) ────────────────
-let _memoryMirror = null;
-let _writeTimeout = null;
-let _isWriting = false;
+// Map insertion order tracks recency from oldest to newest.
+let cachePromise;
+let diskQueue = Promise.resolve();
 
-/**
- * _readCache
- */
-async function _readCache() {
+async function readCache() {
   try {
-    if (!existsSync(CACHE_FILE)) return {};
-    const raw = await readFile(CACHE_FILE, 'utf-8');
-    return JSON.parse(raw);
+    const data = JSON.parse(await readFile(CACHE_FILE, 'utf8'));
+    const entries = Object.entries(data).filter(([, value]) =>
+      value && typeof value === 'object' && Object.hasOwn(value, 'payload')
+    );
+    return new Map(entries.slice(-MAX_CACHE_SIZE));
   } catch {
-    return {};
+    return new Map();
   }
 }
 
-/**
- * _writeCache
- * Serializes the cache object and writes it to disk.
- */
-async function _writeCache() {
-  if (_isWriting) return;
-  _isWriting = true;
-  try {
-    await writeFile(CACHE_FILE, JSON.stringify(_memoryMirror, null, 2), 'utf-8');
-    console.log(`[ExpressLens/Cache] 💾 Persisted cache to disk (${Object.keys(_memoryMirror).length} entries)`);
-  } catch (err) {
-    console.error('[ExpressLens/Cache] Failed to write cache:', err);
-  } finally {
-    _isWriting = false;
-  }
+function getCache() {
+  cachePromise ??= readCache();
+  return cachePromise;
 }
 
-/**
- * _scheduleDiskWrite
- * Debounces disk writes to prevent I/O bottlenecks.
- */
-function _scheduleDiskWrite() {
-  if (_writeTimeout) clearTimeout(_writeTimeout);
-  _writeTimeout = setTimeout(() => {
-    _writeCache();
-  }, 2000); // 2 second debounce
+function queueDisk(operation) {
+  const pending = diskQueue.then(operation);
+  diskQueue = pending.catch(() => {});
+  return pending;
 }
 
-/**
- * _enforceLRU
- * Ensures the memory mirror does not exceed MAX_CACHE_SIZE.
- */
-function _enforceLRU() {
-  const keys = Object.keys(_memoryMirror);
-  if (keys.length <= MAX_CACHE_SIZE) return;
-
-  // Sort by cachedAt (oldest first)
-  keys.sort((a, b) => {
-    const timeA = new Date(_memoryMirror[a].cachedAt).getTime();
-    const timeB = new Date(_memoryMirror[b].cachedAt).getTime();
-    return timeA - timeB;
+async function persist(cache) {
+  const json = JSON.stringify(Object.fromEntries(cache), null, 2);
+  await queueDisk(async () => {
+    const temporary = `${CACHE_FILE}.${randomUUID()}.tmp`;
+    try {
+      await writeFile(temporary, json, { encoding: 'utf8', mode: 0o600 });
+      await rename(temporary, CACHE_FILE);
+    } catch (error) {
+      await unlink(temporary).catch(() => {});
+      console.warn('[ExpressLens/Cache] Could not persist cache:', error.code);
+    }
   });
-
-  // Delete oldest entries until we are back to capacity
-  const numToDelete = keys.length - MAX_CACHE_SIZE;
-  for (let i = 0; i < numToDelete; i++) {
-    delete _memoryMirror[keys[i]];
-  }
 }
 
-async function _getMemoryMirror() {
-  if (_memoryMirror === null) {
-    _memoryMirror = await _readCache();
-  }
-  return _memoryMirror;
-}
-
-/**
- * getCached
- * Returns the cached payload, but ONLY if the codeHash matches.
- * If codeHash mismatches or entry doesn't exist, returns null.
- */
-export async function getCached(routeId, currentCodeHash) {
-  const cache = await _getMemoryMirror();
-  const entry = cache[routeId];
+export async function getCached(routeId, currentCodeHash, { touch = true } = {}) {
+  const cache = await getCache();
+  const entry = cache.get(routeId);
   if (!entry) return null;
 
-  // If a hash is provided, validate it against the cached hash
   if (currentCodeHash && entry.codeHash !== currentCodeHash) {
-    console.log(`[ExpressLens/Cache] ⚠️  Code hash mismatch for ${routeId}. Cache invalidated.`);
-    // Optionally delete it here, but it will be overwritten soon anyway
-    delete cache[routeId];
-    _scheduleDiskWrite();
+    if (touch) {
+      cache.delete(routeId);
+      await persist(cache);
+    }
     return null;
   }
-
+  if (touch) {
+    cache.delete(routeId);
+    cache.set(routeId, entry);
+    await persist(cache);
+  }
   return entry;
 }
 
-/**
- * setCached
- * Stores a payload for a routeId in both the in-memory mirror and schedules a disk write.
- */
 export async function setCached(routeId, payload, codeHash) {
-  const cache = await _getMemoryMirror();
-  
-  cache[routeId] = {
-    payload,
-    codeHash: codeHash || null,
-    cachedAt: new Date().toISOString(),
-  };
-  
-  _enforceLRU();
-  _scheduleDiskWrite();
+  const cache = await getCache();
+  cache.delete(routeId);
+  cache.set(routeId, { payload, codeHash: codeHash || null, cachedAt: new Date().toISOString() });
+  if (cache.size > MAX_CACHE_SIZE) cache.delete(cache.keys().next().value);
+  await persist(cache);
 }
 
-/**
- * clearDiskCache
- */
 export async function clearDiskCache() {
-  _memoryMirror = {};
-  if (_writeTimeout) clearTimeout(_writeTimeout);
-  try {
-    if (existsSync(CACHE_FILE)) {
+  const cache = await getCache();
+  cache.clear();
+  await queueDisk(async () => {
+    try {
       await unlink(CACHE_FILE);
+    } catch (error) {
+      if (error.code !== 'ENOENT') throw error;
     }
-  } catch { /* ignore */ }
-  console.log('[ExpressLens/Cache] 🗑️  Disk cache cleared.');
+  });
 }
 
-/**
- * getDiskCacheStats
- */
 export async function getDiskCacheStats() {
-  const cache = await _getMemoryMirror();
-  const keys = Object.keys(cache);
-
-  let sizeBytes = 0;
-  try {
-    if (existsSync(CACHE_FILE)) {
-      const { stat } = await import('fs/promises');
-      const s = await stat(CACHE_FILE);
-      sizeBytes = s.size ?? 0;
-    }
-  } catch { /* ignore */ }
-
+  const cache = await getCache();
+  const disk = await stat(CACHE_FILE).catch(() => null);
   return {
-    size: keys.length,
+    size: cache.size,
     maxSize: MAX_CACHE_SIZE,
-    keys,
+    keys: [...cache.keys()],
     cacheFile: CACHE_FILE,
-    sizeBytes,
-    entries: keys.map((k) => ({
-      routeId: k,
-      cachedAt: cache[k]?.cachedAt ?? null,
-      codeHash: cache[k]?.codeHash ?? null,
-    })),
+    sizeBytes: disk?.size ?? 0,
+    entries: [...cache].map(([routeId, { cachedAt, codeHash }]) => ({ routeId, cachedAt, codeHash })),
   };
 }

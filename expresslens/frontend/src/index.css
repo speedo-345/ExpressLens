@@ -4,70 +4,166 @@
 @tailwind components;
 @tailwind utilities;
 
-/* ── Design tokens ───────────────────────────────────────────────────────── */
+/* ── Design tokens (crisp slate-charcoal surfaces + steel-blue accent) ───── */
 :root {
-  --bg-primary:   #0d0d0f;
-  --bg-secondary: #111114;
-  --bg-elevated:  #161619;
-  --border:       #27272a;
-  --text-primary: #f4f4f5;
-  --text-muted:   #71717a;
-  --text-dimmed:  #3f3f46;
-  --accent-blue:  #3b82f6;
-  --accent-violet:#8b5cf6;
-  --accent-green: #34d399;
+  --bg-canvas:     #0f1115;
+  --bg-surface:    #161920;
+  --bg-elevated:   #1e232d;
+  --bg-input:      #0c0e12;
+  --border:        #252b36;
+  --border-strong: #364050;
+  --text-primary:  #f3f4f6;
+  --text-secondary:#c9d1dc;
+  --text-muted:    #98a3b3;
+  --accent:        #3b82f6;
+  --accent-hover:  #2563eb;
+  --accent-soft:   rgba(59, 130, 246, 0.16);
 }
 
 /* ── Base reset ──────────────────────────────────────────────────────────── */
 * {
   box-sizing: border-box;
-  margin: 0;
-  padding: 0;
 }
 
 html, body, #root {
   height: 100%;
-  background-color: var(--bg-primary);
+  background-color: var(--bg-canvas);
   color: var(--text-primary);
-  font-family: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, monospace;
-  -webkit-font-smoothing: antialiased;
-  -moz-osx-font-smoothing: grayscale;
+  font-family: "Segoe UI", -apple-system, BlinkMacSystemFont, Inter, Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  text-rendering: optimizeLegibility;
+}
+
+code, pre, textarea, .font-mono {
+  font-family: "Cascadia Code", "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 /* ── Scrollbar ───────────────────────────────────────────────────────────── */
-::-webkit-scrollbar { width: 4px; height: 4px; }
+::-webkit-scrollbar { width: 8px; height: 8px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: #27272a; border-radius: 99px; }
-::-webkit-scrollbar-thumb:hover { background: #3f3f46; }
-
-/* ── AI button pulse animation ───────────────────────────────────────────── */
-@keyframes ai-pulse {
-  0%, 100% { box-shadow: 0 0 0 0 rgba(139, 92, 246, 0); }
-  50%       { box-shadow: 0 0 0 4px rgba(139, 92, 246, 0.15); }
-}
-
-.ai-btn:not(:disabled) {
-  animation: ai-pulse 2.5s ease-in-out infinite;
-}
-
-/* ── Panel slide-in ──────────────────────────────────────────────────────── */
-@keyframes slide-up {
-  from { opacity: 0; transform: translateY(8px); }
-  to   { opacity: 1; transform: translateY(0); }
-}
-
-main > * {
-  animation: slide-up 0.2s ease-out;
-}
+::-webkit-scrollbar-thumb { background: #2f3847; border-radius: 99px; border: 2px solid transparent; background-clip: padding-box; }
+::-webkit-scrollbar-thumb:hover { background: #465368; border: 2px solid transparent; background-clip: padding-box; }
 
 /* ── Selection highlight ─────────────────────────────────────────────────── */
 ::selection {
-  background-color: rgba(59, 130, 246, 0.25);
-  color: #e4e4e7;
+  background-color: rgba(59, 130, 246, 0.32);
+  color: #ffffff;
 }
 
-/* ── Focus ring ──────────────────────────────────────────────────────────── */
+/* ── Accessible focus ring ───────────────────────────────────────────────── */
 :focus-visible {
-  outline: 2px solid var(--accent-blue);
+  outline: 2px solid #60a5fa;
   outline-offset: 2px;
+}
+
+/* ── Dialog backdrop ─────────────────────────────────────────────────────── */
+dialog::backdrop {
+  background: rgba(5, 7, 11, 0.72);
+}
+
+.guide-help, .guide button, .guide select, .guide-welcome button {
+  padding: 6px 12px;
+  background: var(--bg-elevated);
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  color: var(--text-primary);
+  font-size: 13px;
+  font-weight: 500;
+}
+
+.guide-help { margin-left: auto; }
+.guide-welcome { display: flex; justify-content: center; gap: 8px; padding-top: 6px; }
+.guide button:disabled { opacity: 0.45; cursor: default; }
+.guide button:enabled:hover, .guide-help:hover, .guide-welcome button:hover { background: #272e3b; }
+.guide .guide-next, .guide-welcome .guide-next { background: var(--accent-hover); border-color: var(--accent); }
+.guide .guide-next:enabled:hover, .guide-welcome .guide-next:hover { background: var(--accent); }
+
+.guide {
+  position: fixed;
+  inset: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  width: 100%;
+  height: 100%;
+  max-width: none;
+  max-height: none;
+  background: transparent;
+  color: var(--text-primary);
+  overflow: hidden;
+}
+
+.guide::backdrop { background: transparent; }
+.guide[data-has-spot="false"] { background: rgb(5 7 11 / 75%); }
+
+.guide-spot {
+  position: fixed;
+  border: 2px solid #93c5fd;
+  border-radius: 9px;
+  box-shadow: 0 0 0 100vmax rgb(5 7 11 / 74%);
+  pointer-events: none;
+  transition: top 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              left 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              width 180ms cubic-bezier(0.2, 0.8, 0.2, 1),
+              height 180ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.guide-card {
+  position: fixed;
+  width: min(420px, calc(100% - 32px));
+  max-height: calc(100% - 32px);
+  overflow-y: auto;
+  padding: 20px;
+  border: 1px solid var(--border-strong);
+  border-radius: 12px;
+  background: var(--bg-surface);
+  box-shadow: 0 12px 40px rgb(0 0 0 / 42%);
+}
+
+.guide-card[data-position="center"] {
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+}
+
+@keyframes guide-fade {
+  from { opacity: 0; transform: translateY(3px); }
+  to { opacity: 1; transform: translateY(0); }
+}
+
+.guide-step-content {
+  animation: guide-fade 160ms ease-out;
+}
+
+.guide-card header, .guide-card footer, .guide-practice > div {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.guide-card header select { max-width: 100%; }
+.guide-card h2 { margin: 18px 0 6px; font-size: 19px; font-weight: 600; }
+.guide-card p { color: var(--text-secondary); line-height: 1.6; }
+.guide-card p.guide-unavailable {
+  margin-top: 12px;
+  padding: 9px 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 8px;
+  background: var(--bg-input);
+  font-size: 12.5px;
+  color: var(--text-secondary);
+}
+.guide-card footer { margin-top: 20px; }
+.guide-practice { margin-top: 16px; background: var(--bg-input); padding: 12px; border: 1px solid var(--border); border-radius: 8px; }
+.guide-practice > div { margin: 10px 0 4px; font-size: 13px; }
+.guide-practice p { font-size: 13px; }
+.guide-practice p[data-passed="true"] { color: #86efac; }
+.guide-practice p[data-passed="false"] { color: #fca5a5; }
+
+@media (prefers-reduced-motion: reduce) {
+  .guide-spot { transition: none; }
+  .guide-step-content { animation: none; }
 }

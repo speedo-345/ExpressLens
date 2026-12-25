@@ -11,9 +11,41 @@
 
 import express from 'express';
 import expresslens from './backend/index.js';
+import { randomBytes } from 'node:crypto';
+import { appendFileSync, existsSync, readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+// Load local settings before configuring ExpressLens. Keep the legacy backend
+// env-file location supported for existing local setups.
+const projectDir = dirname(fileURLToPath(import.meta.url));
+const envFile = join(projectDir, '.env');
+for (const candidate of [envFile, join(projectDir, 'backend', '.env')]) {
+  if (existsSync(candidate)) process.loadEnvFile(candidate);
+}
+
+// The demo is loopback-only, so provision one stable local password on first
+// run and save it in the ignored project .env file. Existing env values win.
+if (!process.env.EXPRESSLENS_ACCESS_KEY) {
+  process.env.EXPRESSLENS_ACCESS_KEY = randomBytes(32).toString('hex');
+}
+
+const envContents = existsSync(envFile) ? readFileSync(envFile, 'utf8') : '';
+if (!/^\s*(?:export\s+)?EXPRESSLENS_ACCESS_KEY\s*=\s*\S.*$/m.test(envContents)) {
+  const separator = envContents && !/[\r\n]$/.test(envContents) ? '\n' : '';
+  appendFileSync(envFile, `${separator}EXPRESSLENS_ACCESS_KEY=${process.env.EXPRESSLENS_ACCESS_KEY}\n`, {
+    encoding: 'utf8',
+    mode: 0o600,
+  });
+}
+
+console.log('\n🔐 Local ExpressLens login');
+console.log('Username: expresslens');
+console.log(`Password: ${process.env.EXPRESSLENS_ACCESS_KEY}`);
+console.log('This password is saved in the ignored expresslens/.env file. Keep it private.\n');
 
 const app = express();
-const PORT = 3000;
+const PORT = Number(process.env.PORT) || 3000;
 
 app.use(express.json());
 
@@ -113,10 +145,16 @@ app.get('/api/products', (_req, res) => {
 // MOUNT EXPRESSLENS — one line is all you need
 // ─────────────────────────────────────────────
 expresslens(app, {
-  geminiApiKey: process.env.GEMINI_API_KEY || 'YOUR_GEMINI_API_KEY_HERE',
+  accessKey: process.env.EXPRESSLENS_ACCESS_KEY,
+  jwtSecret: process.env.JWT_SECRET,
+  ai: {
+    baseURL: process.env.EXPRESSLENS_AI_BASE_URL,
+    apiKey: process.env.GROQ_API_KEY,
+    model: process.env.GROQ_MODEL,
+  },
 });
 
-app.listen(PORT, () => {
-  console.log(`\n🚀 Test server running at http://localhost:${PORT}`);
-  console.log(`🔍 ExpressLens UI at http://localhost:${PORT}/docs\n`);
+app.listen(PORT, '127.0.0.1', () => {
+  console.log(`\n🚀 Test server running at http://127.0.0.1:${PORT}`);
+  console.log(`🔍 ExpressLens UI at http://127.0.0.1:${PORT}/docs/\n`);
 });

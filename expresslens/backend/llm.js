@@ -8,6 +8,16 @@
  * ES Modules.
  */
 
+import { setTimeout } from 'node:timers/promises';
+
+export class ProviderError extends Error {
+  constructor(status, message, retryAfter = null) {
+    super(message);
+    this.status = status;
+    this.retryAfter = retryAfter;
+  }
+}
+
 const DEFAULT_AI_CONFIG = {
   baseURL: 'https://api.groq.com/openai/v1',
   model: 'llama-3.3-70b-versatile'
@@ -43,21 +53,48 @@ async function callLLM(aiConfig, options) {
     payload.top_p = options.top_p;
   }
 
-  const response = await fetch(`${baseURL}/chat/completions`, {
-    method: 'POST',
-    headers,
-    body: JSON.stringify(payload),
-  });
+  const signal = AbortSignal.timeout(15000);
+  let response;
+  let data;
+  try {
+    const request = {
+      method: 'POST',
+      headers,
+      body: JSON.stringify(payload),
+      redirect: 'error',
+      signal,
+    };
+    response = await fetch(`${baseURL}/chat/completions`, request);
+    if (response.status === 429) {
+      const retryAfter = response.headers.get('retry-after');
+      const delayMs = !retryAfter ? NaN : /^\d+$/.test(retryAfter)
+        ? Number(retryAfter) * 1000
+        : Math.max(0, Date.parse(retryAfter) - Date.now());
+      if (delayMs >= 0 && delayMs <= 2000) {
+        await response.body?.cancel();
+        await setTimeout(delayMs, undefined, { signal });
+        response = await fetch(`${baseURL}/chat/completions`, request);
+      }
+    }
 
-  const data = await response.json();
-
-  if (!response.ok) {
-    throw new Error(`AI Provider Error (${response.status}): ${data.error?.message || JSON.stringify(data)}`);
+    if (response.ok) data = await response.json();
+  } catch (error) {
+    if (signal.aborted) throw new ProviderError(504, 'AI provider timed out.');
+    if (error instanceof SyntaxError) throw new ProviderError(502, 'AI provider returned invalid JSON.');
+    throw new ProviderError(502, 'Could not reach the AI provider.');
   }
 
-  const rawText = data.choices?.[0]?.message?.content;
-  if (!rawText) {
-    throw new Error('AI Provider returned an empty response content');
+  if (!response.ok) {
+    await response.body?.cancel().catch(() => {});
+    if (response.status === 429) {
+      throw new ProviderError(429, 'AI provider rate limit reached.', response.headers.get('retry-after'));
+    }
+    throw new ProviderError(502, `AI provider returned HTTP ${response.status}.`);
+  }
+
+  const rawText = data?.choices?.[0]?.message?.content;
+  if (typeof rawText !== 'string' || !rawText.trim()) {
+    throw new ProviderError(502, 'AI provider returned no response content.');
   }
 
   return rawText;
@@ -114,9 +151,12 @@ Rules:
   try {
     parsedPayload = JSON.parse(cleanText);
   } catch {
-    throw new Error(`AI Provider returned non-JSON output: ${cleanText.slice(0, 200)}`);
+    throw new ProviderError(502, 'AI provider returned an invalid request body.');
   }
 
+  if (!parsedPayload || typeof parsedPayload !== 'object' || Array.isArray(parsedPayload)) {
+    throw new ProviderError(502, 'AI provider returned an invalid request body.');
+  }
   return parsedPayload;
 }
 
@@ -166,7 +206,7 @@ Rules:
     try {
       data = JSON.parse(cleanText);
     } catch {
-      throw new Error(`AI returned invalid JSON: ${cleanText.substring(0, 100)}...`);
+      throw new ProviderError(502, 'AI provider returned invalid output.');
     }
   }
 
@@ -188,9 +228,9 @@ I have fuzzed the following Express route handler:
 ${rawCodeString}
 
 Here are the results of the fuzz payloads:
-${JSON.stringify(report, null, 2)}
+${JSON.stringify(report.map(({ statusCode, verdict }) => ({ statusCode, verdict })), null, 2)}
 
-Provide a very short (2-3 sentences max) summary of any vulnerabilities discovered. If all payloads were safely rejected with 4xx errors, just say "The route appears to safely handle the tested edge cases."
+Summarize the observed outcomes in 2-3 sentences. Describe HTTP status patterns and any follow-up needed to establish the cause. Do not infer vulnerabilities or safety from status codes alone.
 Keep it concise and reply ONLY with plain text (no markdown formatting like bolding or headers).`;
 
   const rawText = await callLLM(aiConfig, {
@@ -249,11 +289,21 @@ Example Output Format:
 
   const cleanText = rawText.replace(/```json/gi, '').replace(/```/g, '').trim();
 
-  try {
-    const data = JSON.parse(cleanText);
-    return data.payloads || [];
-  } catch (err) {
-    throw new Error(`Groq returned non-JSON seed output: ${cleanText.slice(0, 200)}`);
+  if (Buffer.byteLength(cleanText, 'utf8') > 100 * 1024) {
+    throw new ProviderError(502, 'AI provider returned a seed batch larger than 100 KiB.');
   }
+
+  let data;
+  try {
+    data = JSON.parse(cleanText);
+  } catch {
+    throw new ProviderError(502, 'AI provider returned invalid output.');
+  }
+  const payloads = data?.payloads;
+  if (!Array.isArray(payloads) || payloads.length !== count ||
+      payloads.some((item) => item === null || typeof item !== 'object' || Array.isArray(item))) {
+    throw new ProviderError(502, `AI provider must return exactly ${count} seed records as JSON objects.`);
+  }
+  return payloads;
 }
 

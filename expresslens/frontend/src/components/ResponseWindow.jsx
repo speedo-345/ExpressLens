@@ -8,11 +8,11 @@ import LatencyBadge from "./LatencyBadge.jsx";
 // ── Status badge ───────────────────────────────────────────────────────────────
 export function StatusBadge({ code }) {
   const color =
-    code >= 200 && code < 300 ? "text-emerald-400 bg-emerald-400/10 border-emerald-400/20"
-    : code >= 400              ? "text-red-400 bg-red-400/10 border-red-400/20"
-    :                            "text-amber-400 bg-amber-400/10 border-amber-400/20";
+    code >= 200 && code < 300 ? "text-emerald-300 bg-emerald-500/10 border-emerald-500/25"
+    : code >= 400 || code === 0 ? "text-red-300 bg-red-500/10 border-red-500/25"
+    :                            "text-amber-300 bg-amber-500/10 border-amber-500/25";
   return (
-    <span className={`px-2 py-0.5 rounded border text-xs font-mono font-bold ${color}`}>
+    <span className={`px-2 py-0.5 rounded border text-xs font-mono font-semibold ${color}`}>
       {code === 0 ? "ERR" : code}
     </span>
   );
@@ -25,34 +25,27 @@ function ColorizJSON({ json }) {
   const str = typeof json === "string" ? json : JSON.stringify(json, null, 2);
 
   // Simple token-based colorizer
-  const highlighted = str
-    .replace(/("(\\u[a-zA-Z0-9]{4}|\\[^u]|[^\\"])*"(\s*:)?|\b(true|false|null)\b|-?\d+(?:\.\d*)?(?:[eE][+\-]?\d+)?)/g,
-      (match) => {
-        let cls = "text-amber-300"; // number
-        if (/^"/.test(match)) {
-          if (/:$/.test(match)) {
-            cls = "text-blue-300";   // key
-          } else {
-            cls = "text-emerald-300"; // string value
-          }
-        } else if (/true|false/.test(match)) {
-          cls = "text-violet-400";
-        } else if (/null/.test(match)) {
-          cls = "text-zinc-500";
-        }
-        return `<span class="${cls}">${match}</span>`;
-      });
+  const tokens = str.split(/("(?:\\.|[^\\"])*"(?:\s*:)?|\b(?:true|false|null)\b|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)/g);
+  const highlighted = tokens.map((token, index) => {
+    if (index % 2 === 0) return token;
+    let color = "text-amber-300";
+    if (token.startsWith('"')) color = token.endsWith(":") ? "text-blue-300" : "text-emerald-300";
+    else if (token === "true" || token === "false") color = "text-violet-400";
+    else if (token === "null") color = "text-zinc-500";
+    return <span key={index} className={color}>{token}</span>;
+  });
 
   return (
     <pre
       className="text-sm text-zinc-300 leading-relaxed overflow-x-auto p-0"
-      dangerouslySetInnerHTML={{ __html: highlighted }}
-    />
+    >
+      {highlighted}
+    </pre>
   );
 }
 
 export default function ResponseWindow({ response, status, selected, latencyStats }) {
-  if (!response) {
+  if (status == null && response == null) {
     return (
       <div className="flex-1 flex flex-col items-center justify-center text-center px-8">
         <div className="text-5xl mb-4 opacity-20">📭</div>
@@ -80,10 +73,11 @@ export default function ResponseWindow({ response, status, selected, latencyStat
       <div className="rounded-xl border border-zinc-800 bg-[#0d0d0f] overflow-hidden">
         <div className="px-4 py-2 bg-zinc-900/80 border-b border-zinc-800 flex items-center justify-between">
           <span className="text-[10px] text-zinc-600 uppercase tracking-widest">Response Body</span>
-          <span className="text-[10px] text-zinc-700">application/json</span>
         </div>
         <div className="p-4">
-          <ColorizJSON json={response} />
+          {typeof response === "string"
+            ? <pre className="whitespace-pre-wrap break-words text-xs">{response || "(empty response)"}</pre>
+            : <ColorizJSON json={response} />}
         </div>
       </div>
     </div>
